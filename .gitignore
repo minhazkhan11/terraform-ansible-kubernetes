@@ -1,0 +1,14 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.plan
+*.tfvars
+*.tfvars.json
+.deploy/
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+ansible/inventories/inventory.ini
+*.retry

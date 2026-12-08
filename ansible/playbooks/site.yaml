@@ -1,0 +1,4 @@
+---
+- import_playbook: ping.yaml
+- import_playbook: prepare.yaml
+- import_playbook: cluster.yaml

@@ -1,0 +1,19 @@
+PASS YAML parse: ansible/playbooks/cluster.yaml
+PASS YAML parse: ansible/playbooks/master-init.yaml
+PASS YAML parse: ansible/playbooks/master-join.yaml
+PASS YAML parse: ansible/playbooks/ping.yaml
+PASS YAML parse: ansible/playbooks/prepare.yaml
+PASS YAML parse: ansible/playbooks/site.yaml
+PASS YAML parse: ansible/playbooks/verify.yaml
+PASS YAML parse: ansible/playbooks/worker-join.yaml
+PASS shell syntax: deploy.sh
+PASS shell syntax: destroy.sh
+PASS rendered shell syntax: scripts/bastion.sh.tftpl
+PASS shell syntax: scripts/cluster-deploy.sh
+PASS shell syntax: scripts/generate-inventory.sh
+PASS rendered shell syntax: scripts/node.sh.tftpl
+PASS shell syntax: validate.sh
+PASS Ansible imported playbook paths exist
+NOT RUN Terraform init/validate: Terraform CLI unavailable
+NOT RUN Ansible syntax-check: Ansible CLI unavailable
+NOT RUN live AWS or Kubernetes deployment

@@ -1,0 +1,5 @@
+---
+- import_playbook: master-init.yaml
+- import_playbook: master-join.yaml
+- import_playbook: worker-join.yaml
+- import_playbook: verify.yaml

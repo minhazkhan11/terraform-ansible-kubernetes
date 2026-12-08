@@ -1,0 +1,22 @@
+---
+- name: Verify six nodes
+  hosts: master-1
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check node registration and readiness
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf wait --for=condition=Ready nodes --all --timeout=600s
+      changed_when: false
+    - name: Obtain registered nodes
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o json
+      register: registered
+      changed_when: false
+    - name: Verify exact expected host names
+      ansible.builtin.assert:
+        that: (registered.stdout | from_json)['items'] | map(attribute='metadata.name') | sort == groups['k8s_cluster'] | sort
+    - name: Display cluster status
+      ansible.builtin.command: kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes -o wide
+      register: status
+      changed_when: false
+    - ansible.builtin.debug:
+        var: status.stdout_lines

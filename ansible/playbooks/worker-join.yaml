@@ -1,0 +1,13 @@
+---
+- name: Join workers
+  hosts: workers
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Register worker with control plane
+      ansible.builtin.command: >-
+        {{ hostvars['master-1'].join_command.stdout }}
+        --cri-socket unix:///run/containerd/containerd.sock
+      args:
+        creates: /etc/kubernetes/kubelet.conf
+      no_log: true

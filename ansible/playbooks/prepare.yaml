@@ -1,0 +1,92 @@
+---
+- name: Prepare every Kubernetes node
+  hosts: k8s_cluster
+  become: true
+  any_errors_fatal: true
+  vars:
+    k8s_minor: v1.35
+  tasks:
+    - name: Wait for bootstrap
+      ansible.builtin.wait_for_connection:
+        timeout: 1200
+    - name: Wait for cloud-init package operations
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+    - name: Install runtime and repository tools
+      ansible.builtin.apt:
+        name: [containerd, curl, ca-certificates, gpg]
+        update_cache: true
+        lock_timeout: 300
+    - name: Disable active swap
+      ansible.builtin.command: swapoff -a
+      changed_when: false
+    - name: Disable persistent swap
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: '^(?!#)(\S+\s+\S+\s+swap\s+.*)$'
+        replace: '# \1'
+    - name: Persist kernel modules
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/k8s.conf
+        content: "overlay\nbr_netfilter\n"
+        mode: '0644'
+    - name: Load networking modules
+      ansible.builtin.command: "modprobe {{ item }}"
+      loop: [overlay, br_netfilter]
+      changed_when: false
+    - name: Persist forwarding and bridge settings
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-k8s.conf
+        content: |
+          net.bridge.bridge-nf-call-iptables = 1
+          net.bridge.bridge-nf-call-ip6tables = 1
+          net.ipv4.ip_forward = 1
+        mode: '0644'
+    - name: Apply kernel settings
+      ansible.builtin.command: sysctl --system
+      changed_when: false
+    - name: Configure containerd CRI with systemd cgroups
+      ansible.builtin.copy:
+        dest: /etc/containerd/config.toml
+        mode: '0644'
+        content: |
+          version = 2
+          [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runc]
+            runtime_type = "io.containerd.runc.v2"
+            [plugins."io.containerd.grpc.v1.cri".containerd.runtimes.runc.options]
+              SystemdCgroup = true
+      register: runtime_config
+    - name: Enable containerd
+      ansible.builtin.systemd:
+        name: containerd
+        enabled: true
+        state: "{{ 'restarted' if runtime_config.changed else 'started' }}"
+    - name: Create apt keyring directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: '0755'
+    - name: Fetch Kubernetes signing key
+      ansible.builtin.get_url:
+        url: "https://pkgs.k8s.io/core:/stable:/{{ k8s_minor }}/deb/Release.key"
+        dest: /etc/apt/keyrings/kubernetes.asc
+        mode: '0644'
+    - name: Configure Kubernetes package repository
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/etc/apt/keyrings/kubernetes.asc] https://pkgs.k8s.io/core:/stable:/{{ k8s_minor }}/deb/ /"
+        filename: kubernetes
+        state: present
+    - name: Install Kubernetes tools
+      ansible.builtin.apt:
+        name: [kubelet, kubeadm, kubectl]
+        update_cache: true
+        lock_timeout: 300
+    - name: Hold Kubernetes packages against accidental upgrades
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop: [kubelet, kubeadm, kubectl]
+    - name: Enable kubelet
+      ansible.builtin.systemd:
+        name: kubelet
+        enabled: true

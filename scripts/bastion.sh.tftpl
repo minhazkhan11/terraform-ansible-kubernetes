@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+exec > >(tee -a /var/log/k8s-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -o Acquire::Retries=5
+apt-get install -y ansible curl unzip python3 openssh-client gpg ca-certificates git
+# Install Terraform from HashiCorp's signed apt repository.
+install -d -m 755 /etc/apt/keyrings
+curl -fsSL --retry 5 https://apt.releases.hashicorp.com/gpg | gpg --dearmor --yes -o /etc/apt/keyrings/hashicorp.gpg
+printf '%s\n' 'deb [signed-by=/etc/apt/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com noble main' > /etc/apt/sources.list.d/hashicorp.list
+apt-get update -o Acquire::Retries=5
+apt-get install -y terraform
+terraform version
+# Install AWS CLI v2 from AWS distribution.
+curl -fsSL --retry 5 https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
+unzip -qo /tmp/awscli.zip -d /tmp/awscli-install
+/tmp/awscli-install/aws/install --update
+id ansible-user >/dev/null 2>&1 || useradd -m -s /bin/bash ansible-user
+install -d -m 700 -o ansible-user -g ansible-user /home/ansible-user/.ssh
+key=/home/ansible-user/.ssh/id_rsa
+if [[ ! -f "$key" ]]; then
+  runuser -u ansible-user -- ssh-keygen -t rsa -b 4096 -N '' -f "$key"
+fi
+# Retry for IAM propagation; do not upload the private key.
+for attempt in $(seq 1 60); do
+  if aws --region '${region}' s3 cp "$key.pub" 's3://${bucket}/ssh/bastion.pub'; then
+    touch /var/lib/k8s-bastion-ready
+    break
+  fi
+  sleep 10
+done
+test -f /var/lib/k8s-bastion-ready
+cat > /etc/k8s-lab.env <<'EOF'
+AWS_REGION=${region}
+PROJECT=${project}
+VPC_ID=${vpc}
+EOF
+chmod 644 /etc/k8s-lab.env

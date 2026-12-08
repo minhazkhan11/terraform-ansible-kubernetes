@@ -1,0 +1,16 @@
+---
+- name: Join additional control planes sequentially
+  hosts: masters:!master-1
+  serial: 1
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Join control plane and local etcd
+      ansible.builtin.command: >-
+        {{ hostvars['master-1'].join_command.stdout }} --control-plane
+        --certificate-key {{ hostvars['master-1'].certificate_key }}
+        --apiserver-advertise-address {{ ansible_host }}
+        --cri-socket unix:///run/containerd/containerd.sock
+      args:
+        creates: /etc/kubernetes/kubelet.conf
+      no_log: true

@@ -1,0 +1,11 @@
+---
+- name: Verify all six S3-bootstrapped SSH connections
+  hosts: k8s_cluster
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Wait for cloud-init and SSH readiness
+      ansible.builtin.wait_for_connection:
+        timeout: 1200
+    - name: Verify Python and SSH
+      ansible.builtin.ping:

@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+exec > >(tee -a /var/log/k8s-bootstrap.log) 2>&1
+export DEBIAN_FRONTEND=noninteractive
+# Prevent cloud-init from restoring the EC2-generated hostname on reboot.
+printf '%s\n' 'preserve_hostname: true' > /etc/cloud/cloud.cfg.d/99-k8s-hostname.cfg
+hostnamectl set-hostname '${hostname}'
+apt-get update -o Acquire::Retries=5
+apt-get install -y curl unzip python3 openssh-server sudo
+curl -fsSL --retry 5 https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
+unzip -qo /tmp/awscli.zip -d /tmp/awscli-install
+/tmp/awscli-install/aws/install --update
+id ansible-user >/dev/null 2>&1 || useradd -m -s /bin/bash ansible-user
+install -d -m 700 -o ansible-user -g ansible-user /home/ansible-user/.ssh
+printf '%s\n' 'ansible-user ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-ansible-user
+chmod 440 /etc/sudoers.d/90-ansible-user
+visudo -cf /etc/sudoers.d/90-ansible-user
+# Wait for public key, not an arbitrary startup delay. Fail visibly if absent.
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+for attempt in $(seq 1 120); do
+  if aws --region '${region}' s3 cp 's3://${bucket}/ssh/bastion.pub' "$tmp" && ssh-keygen -lf "$tmp" >/dev/null; then
+    install -m 600 -o ansible-user -g ansible-user "$tmp" /home/ansible-user/.ssh/authorized_keys
+    systemctl enable --now ssh
+    touch /var/lib/k8s-node-ready
+    exit 0
+  fi
+  sleep 10
+done
+exit 1
